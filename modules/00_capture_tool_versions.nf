@@ -42,7 +42,7 @@ process capture_tool_versions {
   set -uo pipefail
 
   {
-    echo "# TrackTx pipeline provenance -- generated $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+    echo "# TrackTx pipeline provenance -- generated \$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
     echo "pipeline:"
     echo "  name: tracktx"
     echo "  version: '${workflow.manifest.version}'"

@@ -25,7 +25,7 @@ TrackTx analyzes nascent RNA sequencing data (PRO-seq, GRO-seq) to measure real-
 2. Align to the reference and spike-in genome ([bowtie2](https://bowtie-bio.sourceforge.net/bowtie2/))
 3. Generate strand-specific coverage tracks ([bedtools](https://bedtools.readthedocs.io/), bedGraphToBigWig)
 4. Normalize to CPM and spike-in CPM
-5. Detect divergent transcription (Gaussian Mixture Model, FDR control)
+5. Detect divergent transcription (Gaussian Mixture Model; calls are ranked by a posterior score, which is not a calibrated error rate)
 6. Assign signal to functional genomic regions and compute Pol II pausing indices
 7. QC and report, per-sample and cohort-wide ([MultiQC](https://multiqc.info/), [deepTools](https://deeptools.readthedocs.io/))
 

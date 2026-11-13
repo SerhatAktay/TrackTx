@@ -230,7 +230,7 @@ optgroup{ color:var(--fg); }
         <li>Place both files in the pipeline folder (where <code>main.nf</code> lives)</li>
         <li>Run <code>./run_pipeline.sh</code>, or <code>nextflow run main.nf -entry TrackTx -profile docker -params-file params.yaml</code></li>
       </ol>
-      Divergent transcription is detected statistically (Gaussian mixture models + FDR) — no manual threshold tuning needed.
+      Divergent transcription is detected statistically (Gaussian mixture models, calls ranked by a posterior score) — no manual threshold tuning needed.
     </div>
 
     <!-- ================================================================ -->
@@ -820,7 +820,7 @@ optgroup{ color:var(--fg); }
         <strong>What is divergent transcription?</strong> Bidirectional transcription from promoters and enhancers, 
         where RNA Polymerase II initiates in both directions. This is a hallmark of active regulatory elements.
         <br><br>
-        <strong>Statistical engine:</strong> Uses Gaussian Mixture Models with FDR control for detection. 
+        <strong>Statistical engine:</strong> Uses Gaussian Mixture Models and a posterior threshold for detection; the threshold ranks candidates and is not a calibrated error rate. 
         <strong>Set thresholds to "auto" for automatic calibration</strong> - the algorithm will find optimal 
         values from your data's background distribution. No manual tuning needed!
       </div>
@@ -870,7 +870,7 @@ optgroup{ color:var(--fg); }
         </div>
         <div class="column">
           <div class="field">
-            <label class="label">FDR (False Discovery Rate)</label>
+            <label class="label">Posterior threshold (<code>divergent_fdr</code>)</label>
             <input class="input small-input" id="div_fdr" type="number" step="0.01" min="0.001" max="0.5" value="0.08">
             <p class="help">
               <strong>Statistical stringency.</strong><br>
@@ -1698,7 +1698,7 @@ function collectAnalysisWarnings(){
   // FDR sanity
   const fdrVal = parseFloat($('#div_fdr')?.value || '0.08');
   if(isFinite(fdrVal) && fdrVal > 0.2){
-    warnings.push('Divergent FDR > 0.2 may produce many false positives.');
+    warnings.push('A divergent posterior threshold above 0.2 may produce many false positives.');
   }
   // Pairing window
   const ntWin = parseInt($('#div_win')?.value || '1000', 10);
@@ -2027,14 +2027,14 @@ function buildYAML(){
   y += `advanced:\n`;
   y += `  cutadapt_extra: ${mono(cutadaptExtra)}\n`;
   y += `  bowtie2_extra: ${mono(bowtie2Extra)}\n`;
-  y += `  # Divergent transcription (statistical with GMM + FDR)\n`;
+  y += `  # Divergent transcription (statistical, GMM with posterior threshold)\n`;
   const speciesProfileKey = getSpeciesProfileKey(refGenome);
   const divPreset = $('#div_preset')?.value || '';
   const divergentProfile = `${speciesProfileKey}_${divPreset || 'custom'}`;
   y += `  divergent_profile: ${mono(divergentProfile)}  # label only (species_preset), does not affect detection\n`;
   y += `  divergent_threshold: ${div.threshold === 'auto' ? 'auto' : div.threshold}  # auto = ${div.cal_pct}th percentile\n`;
   y += `  divergent_sum_thr: ${div.sum_thr === 'auto' ? 'auto' : div.sum_thr}      # auto = ${div.cal_mult}x threshold\n`;
-  y += `  divergent_fdr: ${div.fdr}          # False discovery rate\n`;
+  y += `  divergent_fdr: ${div.fdr}          # posterior threshold (ranks calls; not a calibrated error rate)\n`;
   y += `  divergent_calibration_percentile: ${div.cal_pct}   # Targets 50-100K sites\n`;
   y += `  divergent_calibration_sum_multiplier: ${div.cal_mult}\n`;
   y += `  divergent_calibration_background_lower: ${div.cal_bg_lower}\n`;
