@@ -155,7 +155,8 @@ process summarize_polymerase_metrics {
     fi
     
     if [[ -n "\${ACTUAL_FILE}" && -e "\${ACTUAL_FILE}" ]]; then
-      ln -sf "\${ACTUAL_FILE}" "\${TARGET_NAME}"
+      # symlink fails on CIFS shares (no symlink support) -> copy instead
+      ln -sf "\${ACTUAL_FILE}" "\${TARGET_NAME}" 2>/dev/null || cp -fL "\${ACTUAL_FILE}" "\${TARGET_NAME}"
       SIZE=\$(tracktx_size "\${ACTUAL_FILE}")
       echo "AGGREGATE | STAGE | ✓ \${ACTUAL_FILE} -> \${TARGET_NAME} (\${SIZE} bytes)"
     else

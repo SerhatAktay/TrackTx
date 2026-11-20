@@ -974,8 +974,9 @@ FACTOREOF
   echo "NORMALIZE | LEGACY | Creating legacy symlinks for compatibility..."
 
   # Legacy symlinks for downstream compatibility
-  ln -sf "\${SAMPLE_ID}.3p.pos.cpm.bedgraph" "3p/\${SAMPLE_ID}_pos3_cpm.bedgraph"
-  ln -sf "\${SAMPLE_ID}.3p.neg.cpm.bedgraph" "3p/\${SAMPLE_ID}_neg3_cpm.bedgraph"
+  # symlink fails on CIFS shares (no symlink support) -> copy instead
+  ln -sf "\${SAMPLE_ID}.3p.pos.cpm.bedgraph" "3p/\${SAMPLE_ID}_pos3_cpm.bedgraph" 2>/dev/null || cp -f "3p/\${SAMPLE_ID}.3p.pos.cpm.bedgraph" "3p/\${SAMPLE_ID}_pos3_cpm.bedgraph"
+  ln -sf "\${SAMPLE_ID}.3p.neg.cpm.bedgraph" "3p/\${SAMPLE_ID}_neg3_cpm.bedgraph" 2>/dev/null || cp -f "3p/\${SAMPLE_ID}.3p.neg.cpm.bedgraph" "3p/\${SAMPLE_ID}_neg3_cpm.bedgraph"
 
   echo "NORMALIZE | LEGACY | Legacy symlinks created"
 
