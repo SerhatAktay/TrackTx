@@ -49,10 +49,12 @@ tracktx_size() {
 # previously copy-pasted across 8 modules. Sets the global PYTHON_CMD.
 # Usage: tracktx_resolve_python
 tracktx_resolve_python() {
-  if command -v micromamba >/dev/null 2>&1; then
-    PYTHON_CMD="micromamba run -n base python3"
-  elif [[ -x /opt/conda/bin/python3 ]]; then
+  # Call the image's interpreter directly: `micromamba run` fails when the
+  # container runs as a UID other than the image's own user.
+  if [[ -x /opt/conda/bin/python3 ]]; then
     PYTHON_CMD="/opt/conda/bin/python3"
+  elif command -v micromamba >/dev/null 2>&1; then
+    PYTHON_CMD="micromamba run -n base python3"
   else
     PYTHON_CMD="python3"
   fi

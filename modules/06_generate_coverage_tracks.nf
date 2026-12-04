@@ -739,11 +739,11 @@ process generate_coverage_tracks {
   # itself via its BAM filename in the TRACKS | COVERAGE messages.
   #
   # IMPORTANT: track our OWN job PIDs explicitly and wait on those PIDs only.
-  # We must NOT use bare \`wait\` or \`wait -n\`: the \`exec > >(tee ...)\` process
-  # substitutions at the top of this script spawn long-lived \`tee\` children that
+  # We must NOT use bare 'wait' or 'wait -n': the 'exec > >(tee ...)' process
+  # substitutions at the top of this script spawn long-lived 'tee' children that
   # never exit until the script's FDs close, so a bare wait would block on them
   # forever ("process hasn't exited" → Nextflow kills the hung task). Likewise we
-  # throttle by polling our tracked PIDs with \`kill -0\`, not \`jobs\`.
+  # throttle by polling our tracked PIDs with 'kill -0', not 'jobs'.
   COV_FAIL_FLAG="cov_fail.flag"
   rm -f "\${COV_FAIL_FLAG}"
 
@@ -814,7 +814,7 @@ COVERAGE TRACKS — ${sample_id}
   5p/\${SAMPLE_ID}.5p.{pos,neg}.{bedgraph,bw}          (+ .allMap. variants)
   \${SAMPLE_ID}.dedup_stats.txt, tracks.log
 
-  Uses \`bedtools genomecov -ibam\` (not bamToBed | genomecov -- that path loses
+  Uses 'bedtools genomecov -ibam' (not bamToBed | genomecov -- that path loses
   the CIGAR data -3/-5 need for correct end positions). Negative strand is
   mirrored (-scale -1) for genome-browser display. Values are RAW counts;
   normalization happens in normalize_coverage_tracks (next module). Divergent-TX

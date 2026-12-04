@@ -16,6 +16,10 @@ All notable changes to TrackTx are documented in this file.
 - `main.nf` no longer skips preprocessing when `01_trimmed_fastq/<sample>/final_R1.fastq` exists. That shortcut fed alignment from the published path instead of the task output, which changed alignment's cache key, so a resume after a late failure re-aligned every sample. Module 03's stamped store now provides the skip.
 - Divergent-transcription auto-calibration no longer takes a percentile of the signal. On single-base PRO-seq bedGraphs p65-p75 is 1 read, so the threshold was "any 2 reads within the bin gap" and the number of sites followed sequencing depth (GSE89230: 484k vs 104k sites for 1.3x the reads, empirical-null FDR 0.65-0.70). It now picks the smallest threshold that keeps each strand at or below `divergent_target_peaks`. The old behaviour is `divergent_calibration_method: percentile`.
 
+### Fixed
+- Compile errors under Nextflow 26.10 (`Invalid escape sequence`, unescaped `$`) in comments and help text of modules 02, 03, 06 and 08.
+- `docker` profile now runs containers as the host user, for `.command.trace: Permission denied` on Linux hosts whose UID differs from the image's. Python is now called from `/opt/conda/bin` directly, because `micromamba run` fails under that user.
+
 ## [1.4.0] - 2026-09-17
 
 54 commits since 1.3.0: correctness fixes across the compute path (divergent-transcription calling, pol metrics, normalization), a new barcode/UMI auto-detection mode, first nf-test coverage, and a full README/CHANGELOG restructure.

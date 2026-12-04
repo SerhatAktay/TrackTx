@@ -468,7 +468,7 @@ SRA FASTQ DOWNLOAD — ${sra_id}
   Downloaded via SRA Toolkit (fasterq-dump); MD5/SHA256 checksums alongside each
   file. Cached in the storeDir above main.nf's STEP 3 comment -- reruns skip
   re-download automatically. Access-controlled (dbGaP) data needs
-  \`vdb-config --interactive\` / \`--import <project.krt>\` configured first.
+  'vdb-config --interactive' / '--import <project.krt>' configured first.
 DOCEOF
 
   echo "SRR | README | Documentation created"
