@@ -314,7 +314,7 @@ process preprocess_and_quality_filter_reads {
     # ── Barcode 1: verify ──
     if [[ "\${BC1_DETECT_MODE}" == "verify" && \${BC1_ENABLED} -eq 1 ]]; then
       # NOTE: the check runs as the condition of this `if` (rather than
-      # `VAR=$(...); RC=$?` as two separate statements) on purpose -- under
+      # 'VAR=\$(...); RC=\$?' as two separate statements) on purpose -- under
       # `set -e`, a plain assignment statement that fails aborts the script
       # right there via the ERR trap, before the next line even runs, which
       # would skip the specific tracktx_error message below in favor of a

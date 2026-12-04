@@ -859,8 +859,8 @@ PYSCRIPT
   NORM_PIDS=()
   launch_norm() {
     # Block until fewer than MAX_PAR of OUR jobs are still alive. Same
-    # tracked-PID pattern as module 06's launch_cov -- a bare \`wait\` would
-    # hang on the \`tee\` process-substitution children from \`exec >\` above.
+    # tracked-PID pattern as module 06's launch_cov -- a bare 'wait' would
+    # hang on the 'tee' process-substitution children from 'exec >' above.
     while :; do
       local alive=0 p
       for p in "\${NORM_PIDS[@]:-}"; do
