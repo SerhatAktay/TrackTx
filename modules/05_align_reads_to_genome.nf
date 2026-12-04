@@ -269,6 +269,20 @@ process align_reads_to_genome {
     echo "ALIGN | CONFIG | Single-best mode (legacy): allMap == main; uniqueness via MAPQ downstream"
   fi
 
+  # User flags (params.advanced.bowtie2_extra) for the host-genome alignment
+  # only; spike-in alignment keeps the defaults. -k/-a are refused because the
+  # NH tagging below depends on align.multimap_k.
+  read -r -a BT2_EXTRA <<< '${params.advanced?.bowtie2_extra ?: ''}'
+  for opt in \${BT2_EXTRA[@]+"\${BT2_EXTRA[@]}"}; do
+    case "\${opt}" in
+      -k*|-a|--all)
+        tracktx_error "align_reads_to_genome" "bowtie2_extra may not contain \${opt}" "Set align.multimap_k instead" ;;
+    esac
+  done
+  if [[ \${#BT2_EXTRA[@]} -gt 0 ]]; then
+    echo "ALIGN | CONFIG | Extra bowtie2 options: \${BT2_EXTRA[*]}"
+  fi
+
   # Resolve the NH tagger (Nextflow puts \$projectDir/bin on PATH).
   NH_AWK="\$(command -v add_nh_tags.awk || echo add_nh_tags.awk)"
 
@@ -415,6 +429,7 @@ PYEND
             --ff \\
             --no-unal \\
             \${BT2_K_FLAG} \\
+            \${BT2_EXTRA[@]+"\${BT2_EXTRA[@]}"} \\
             -x "\${GENOME_IDX}" \\
             -1 <(decompress "\${R2}") \\
             -2 <(decompress "\${R1}" | rc_stream) \\
@@ -433,6 +448,7 @@ PYEND
             --end-to-end \\
             --no-unal \\
             \${BT2_K_FLAG} \\
+            \${BT2_EXTRA[@]+"\${BT2_EXTRA[@]}"} \\
             -x "\${GENOME_IDX}" \\
             -U <(decompress "\${R1}" | rc_stream) \\
             --un unaligned.fastq \\

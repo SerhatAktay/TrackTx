@@ -638,6 +638,14 @@ PYEOF
     fi
   fi
 
+  # User flags (params.advanced.cutadapt_extra), split on whitespace. Appended
+  # last so they override the defaults above (e.g. a second -m replaces ours).
+  read -r -a CUTADAPT_EXTRA <<< '${params.advanced?.cutadapt_extra ?: ''}'
+  if [[ \${#CUTADAPT_EXTRA[@]} -gt 0 ]]; then
+    CUTADAPT_CMD+=("\${CUTADAPT_EXTRA[@]}")
+    echo "PREP | CUTADAPT | Extra options: \${CUTADAPT_EXTRA[*]}"
+  fi
+
   # Run cutadapt
   echo "PREP | CUTADAPT | Processing reads..."
   if [[ "\${MODE}" == "PE" ]]; then
