@@ -184,11 +184,11 @@ process combine_reports_into_cohort {
 
   echo \"COHORT | VALIDATE | Checking required tools...\"
 
-  # Use micromamba run to ensure correct Python env when in container (Docker/Singularity)
-  if command -v micromamba >/dev/null 2>&1; then
-    PYTHON_CMD=\"micromamba run -n base python3\"
-  elif [[ -x /opt/conda/bin/python3 ]]; then
+  # Prefer the image's interpreter: micromamba run fails under a non-image UID
+  if [[ -x /opt/conda/bin/python3 ]]; then
     PYTHON_CMD=\"/opt/conda/bin/python3\"
+  elif command -v micromamba >/dev/null 2>&1; then
+    PYTHON_CMD=\"micromamba run -n base python3\"
   else
     PYTHON_CMD=\"python3\"
   fi

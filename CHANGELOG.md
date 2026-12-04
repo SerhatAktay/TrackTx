@@ -18,7 +18,7 @@ All notable changes to TrackTx are documented in this file.
 
 ### Fixed
 - Compile errors under Nextflow 26.10 (`Invalid escape sequence`, unescaped `$`) in comments and help text of modules 02, 03, 06 and 08.
-- `docker` profile now runs containers as the host user, for `.command.trace: Permission denied` on Linux hosts whose UID differs from the image's.
+- `docker` profile now runs containers as the host user, for `.command.trace: Permission denied` on Linux hosts whose UID differs from the image's. Python is now called from `/opt/conda/bin` directly, because `micromamba run` fails under that user.
 
 ## [1.4.0] - 2026-09-17
 
