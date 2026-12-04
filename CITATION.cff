@@ -3,7 +3,7 @@ message: "If you use TrackTx, please cite it as below."
 title: "TrackTx: a Nextflow pipeline for PRO-seq and nascent RNA-seq analysis"
 type: software
 authors:
-  - family-names: Aktay
+  - family-names: Aktay-Kiselman
     given-names: Serhat
 repository-code: "https://github.com/SerhatAktay/TrackTx"
 license: MIT
