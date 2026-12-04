@@ -17,6 +17,7 @@ All notable changes to TrackTx are documented in this file.
 - Divergent-transcription auto-calibration no longer takes a percentile of the signal. On single-base PRO-seq bedGraphs p65-p75 is 1 read, so the threshold was "any 2 reads within the bin gap" and the number of sites followed sequencing depth (GSE89230: 484k vs 104k sites for 1.3x the reads, empirical-null FDR 0.65-0.70). It now picks the smallest threshold that keeps each strand at or below `divergent_target_peaks`. The old behaviour is `divergent_calibration_method: percentile`.
 
 ### Fixed
+- `advanced.cutadapt_extra` and `advanced.bowtie2_extra` were written by the config generator but never read. They are now passed to cutadapt and to the host-genome bowtie2 alignment (not spike-in); `-k`/`-a` in `bowtie2_extra` is rejected. Configs that already set them will now give different results.
 - Compile errors under Nextflow 26.10 (`Invalid escape sequence`, unescaped `$`) in comments and help text of modules 02, 03, 06 and 08.
 - `docker` profile now runs containers as the host user, for `.command.trace: Permission denied` on Linux hosts whose UID differs from the image's. Python is now called from `/opt/conda/bin` directly, because `micromamba run` fails under that user.
 
