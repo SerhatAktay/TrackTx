@@ -2822,9 +2822,11 @@ def main():
             import threading
             kt = threading.Thread(target=_key_thread, daemon=True)
             kt.start()
-            with Live(render(), refresh_per_second=max(5, int(1.0 / max(0.15, a.refresh)))) as live:
+            # screen=True: draw on the alternate screen, like htop. auto_refresh=False:
+            # redraw only on new data, not on a second timer (flickers under tmux).
+            with Live(render(), screen=True, auto_refresh=False) as live:
                 next_tick=0.0
-                while True:
+                while not stop_keys["stop"]:
                     now=time.time()
                     if now>=next_tick:
                         for ln in tail_lines(w, log):
@@ -2838,10 +2840,11 @@ def main():
                             tmp = a.json + ".tmp"
                             export_json(w, tmp)
                             os.replace(tmp, a.json)
-                        live.update(render())
+                        live.update(render(), refresh=True)
                         next_tick = now + max(0.2, a.refresh)
                     time.sleep(0.02)
             stop_keys["stop"] = True
+            kt.join(timeout=1)  # let the key thread restore terminal settings
             return
         except ImportError:
             # Rich isn't installed -- fall back to the curses UI below. Any
