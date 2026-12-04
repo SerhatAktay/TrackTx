@@ -2,7 +2,10 @@
 
 [← Back to README](../README.md)
 
-TrackTx runs 17 modules in sequence. Here is what each one does.
+Numbers follow the file names in `modules/`. Independent steps run in parallel, so numbering is not a strict execution order.
+
+**00 — Capture Tool Versions**
+Writes the pipeline, Nextflow and package versions of the run to `pipeline_info/versions.yml`.
 
 **01 — Download Genome Annotations**
 Downloads GTF gene annotation files from Ensembl, RefSeq, or GENCODE for the chosen reference genome. Annotations drive gene-body boundary calls, divergent transcription pairing, and functional region assignment throughout the pipeline.
@@ -36,13 +39,16 @@ Collects per-sample library sizes with `samtools idxstats`: total mapped reads i
 Scales raw bedGraph signal to CPM (counts per million mapped reads) and siCPM (spike-in CPM) using pre-computed factors. Positive and negative strand tracks are normalized in parallel. Outputs both bedGraph and BigWig formats for all track sets (3p, 5p, main, and allMap).
 
 **09 — Detect Divergent Transcription**
-The statistical core of the pipeline. Operates on the **main** signal track (3′ for PRO-seq, 5′ for GRO-seq). Pairs upstream antisense peaks with downstream sense peaks, computes a suite of features (signal balance, local enrichment, strand specificity), and fits a two-component Gaussian Mixture Model to separate signal from noise. Divergent regions passing the posterior threshold (`divergent_fdr`) are written as a BED file with confidence scores. The threshold ranks candidate calls and is not a calibrated false-discovery rate (shuffled signal gave single-shuffle estimates of 0.58 to 0.79 in our tests), so judge calls against orthogonal data such as chromatin accessibility. No manual thresholds are required — set `divergent_threshold: auto` and the calibration percentile handles it.
+The statistical core of the pipeline. Operates on the **main** signal track (3′ for PRO-seq, 5′ for GRO-seq). Pairs upstream antisense peaks with downstream sense peaks, computes a suite of features (signal balance, local enrichment, strand specificity), and fits a two-component Gaussian Mixture Model to separate signal from noise. Divergent regions passing the posterior threshold (`divergent_fdr`) are written as a BED file with confidence scores. The threshold ranks candidate calls and is not a calibrated false-discovery rate (shuffled signal gave single-shuffle estimates of 0.58 to 0.79 in our tests), so judge calls against orthogonal data such as chromatin accessibility. With `divergent_threshold: auto`, the default `target_peaks` calibration (unreleased) picks the smallest threshold giving at most `divergent_target_peaks` peaks per strand; mitochondrial and plastid contigs are excluded.
 
 **10 — Assign Signal to Functional Regions**
 Assigns normalized coverage to a hierarchical set of genomic functional regions: active promoters, gene bodies, cleavage and polyadenylation sites, enhancers, termination windows, and non-localized signal. Each position is assigned to exactly one region by sequential masking, so the categories are mutually exclusive.
 
 **11 — Calculate Polymerase Occupancy Metrics**
 Computes two complementary views of Pol II occupancy. The density metrics approach sums normalized bedGraph signal over each functional region. The gene metrics approach operates on the filtered BAM directly, computing per-gene TSS-window and gene-body coverage from which pausing indices (PI = TSS density / body density) are derived. Both approaches run in parallel so neither waits on the other. Read counting is strand-specific so only sense-strand reads contribute to each gene's TSS and body counts, eliminating contamination from antisense transcription at convergent loci, and restricted to uniquely-mapped reads (`NH == 1` when `align.multimap_k > 1`, otherwise MAPQ ≥ `pol.mapq`) so ambiguous multimappers do not inflate gene quantification. The gene-body offset is automatically calibrated from the gene-length distribution in the annotation (25th-percentile-based), so the pipeline works correctly for compact genomes such as *D. melanogaster* and *C. elegans* without manual parameter tuning.
+
+**11b — Collect Pol Metrics per Replicate**
+Collects the per-sample Pol II metrics into per-replicate tables in `08b_pol_metrics_per_replicate/`.
 
 **12 — Summarize Polymerase Metrics**
 Aggregates per-sample Pol II metrics across the cohort into summary TSVs — pausing index distributions, region density tables, and normalization factor comparisons — for use in the cohort report.

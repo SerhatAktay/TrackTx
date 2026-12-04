@@ -3,7 +3,7 @@
 [← Back to README](../README.md)
 
 > **Why one container for every step?** TrackTx ships a single Docker image / conda
-> environment (`envs/Dockerfile`, `envs/tracktx.yaml`) covering all 17 pipeline stages,
+> environment (`envs/Dockerfile`, `envs/tracktx.yaml`) covering all pipeline stages,
 > rather than nf-core's convention of one container per tool. This is deliberate: every
 > run of a given TrackTx version uses the exact same toolchain end to end, so citing one
 > image tag (or conda lockfile) in a paper's Methods section fully specifies every tool

@@ -9,7 +9,7 @@
 [![Docker](https://img.shields.io/badge/docker-supported-0db7ed.svg)](https://www.docker.com/)
 [![Conda](https://img.shields.io/badge/conda-supported-green.svg)](https://conda.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](https://github.com/serhataktay/tracktx/releases/tag/v1.4.0)
+[![Release](https://img.shields.io/badge/release-1.4.0-blue.svg)](https://github.com/serhataktay/tracktx/releases/tag/v1.4.0)
 
 </div>
 
@@ -24,8 +24,8 @@ TrackTx analyzes nascent RNA sequencing data (PRO-seq, GRO-seq) to measure real-
 1. Trim and quality-filter reads ([cutadapt](https://cutadapt.readthedocs.io/), [umi_tools](https://umi-tools.readthedocs.io/))
 2. Align to the reference and spike-in genome ([bowtie2](https://bowtie-bio.sourceforge.net/bowtie2/))
 3. Generate strand-specific coverage tracks ([bedtools](https://bedtools.readthedocs.io/), bedGraphToBigWig)
-4. Normalize to CPM and spike-in CPM
-5. Detect divergent transcription (Gaussian Mixture Model; calls are ranked by a posterior score, which is not a calibrated error rate)
+4. Normalize to CPM and spike-in CPM (optionally by gene-end signal)
+5. Detect divergent transcription (Gaussian Mixture Model; see [Methods and limitations](#methods-and-limitations))
 6. Assign signal to functional genomic regions and compute Pol II pausing indices
 7. QC and report, per-sample and cohort-wide ([MultiQC](https://multiqc.info/), [deepTools](https://deeptools.readthedocs.io/))
 
@@ -43,6 +43,8 @@ One command takes raw reads to publication-ready outputs. It handles single- and
 
 Every track set comes in two flavors: `main` (best alignment per read, for quantitative analysis) and `allMap` (every reported alignment, for spotting signal in repetitive regions), split by the `NH` tag.
 
+This README describes the `main` branch. Features marked *unreleased* are newer than 1.4.0; see the [changelog](CHANGELOG.md).
+
 ---
 
 ## Contents
@@ -53,9 +55,10 @@ Every track set comes in two flavors: `main` (best alignment per read, for quant
 - [Installation](#installation)
 - [Input Files](#input-files)
 - [Outputs](#outputs)
-- [Common Use Cases](#common-use-cases)
+- [Methods and limitations](#methods-and-limitations)
+- [SRA Downloads](#sra-downloads)
 - [Execution Profiles](#execution-profiles)
-- [Performance Optimization](#performance-optimization)
+- [Resuming, Storage and Performance](#resuming-storage-and-performance)
 - [Troubleshooting](#troubleshooting)
 - [Documentation](#documentation)
 - [Citation](#citation)
@@ -97,13 +100,12 @@ The script will:
 **Advanced options:**
 ```bash
 ./run_pipeline.sh --help                 # See all options
-./run_pipeline.sh                       # All files in project dir
 ./run_pipeline.sh -profile docker        # Force specific profile
 ./run_pipeline.sh --resume               # Resume previous run
 ./run_pipeline.sh --output_dir my_run    # Custom output directory
 ```
 
-**All files in project dir by default.** Use `--external-drive` only when project is on exFAT/USB — then cache, temp, and work (~10–50 GB) go to local; results stay on project.
+By default all files stay in the project directory. If the project is on an exFAT, USB or network drive, add `--external-drive` (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 
 ### Step 3: Monitor Progress (Real-time)
 
@@ -151,23 +153,13 @@ The config uses `sample_source: "local"` and points to the subset FASTQs. See `t
 
 ## Pipeline Modules
 
-TrackTx runs 17 modules in sequence, from genome annotation download through alignment, coverage tracks, normalization, divergent transcription detection, Pol II pausing metrics, QC, and per-sample and cohort reports.
+The workflow covers genome and annotation download, read preprocessing, alignment, coverage tracks, normalization, divergent transcription detection, functional region assignment, Pol II pausing metrics, QC, and per-sample and cohort reports. Independent steps run in parallel.
 
-Full description of each module: [docs/MODULES.md](docs/MODULES.md)
+Description of each module: [docs/MODULES.md](docs/MODULES.md)
 
 ---
 
 ## Installation
-
-> **Why one container for every step?** TrackTx ships a single Docker image / conda
-> environment (`envs/Dockerfile`, `envs/tracktx.yaml`) covering all 17 pipeline stages,
-> rather than nf-core's convention of one container per tool. This is deliberate: every
-> run of a given TrackTx version uses the exact same toolchain end to end, so citing one
-> image tag (or conda lockfile) in a paper's Methods section fully specifies every tool
-> version used, with no per-process container matrix to reconcile. The tradeoff is that
-> adding or upgrading one tool rebuilds the whole image, which is fine for a pipeline
-> with a fixed, curated toolchain rather than one that composes many independently
-> versioned community modules.
 
 You need **Nextflow** (≥26.04.0) plus **one** of Docker or Conda for the tools:
 
@@ -197,11 +189,7 @@ heat_rep1,treatment,30,1,data/heat_R1.fastq,data/heat_R2.fastq
 
 **Single-end:** Use `file1` only; `file2` can be empty.
 
-**For SRR downloads:** Put the SRR accession in `file1`:
-```csv
-sample,condition,timepoint,replicate,file1,file2
-sample1,control,0,1,SRR123456,
-```
+**Public data:** see [SRA Downloads](#sra-downloads).
 
 **Local files:** Use absolute paths (e.g. `/Users/you/data/sample_R1.fastq.gz`) or paths relative to the project directory.
 
@@ -221,16 +209,18 @@ library_type:     proseq     # proseq (RC R1, 3' signal) | groseq (no RC, 5' sig
 output_dir:       ./results
 
 # Read structure (match your library prep)
-barcode: { enabled: true, length: 7, location: 5 }   # 5' random barcode, stripped pre-alignment
-umi:     { enabled: true, length: 7, location: 3 }    # UMI for duplicate removal
+barcode: { enabled: false }                          # inline barcode, stripped before alignment
+umi:     { enabled: true, length: 7, location: 5 }   # UMI for duplicate removal
 
 # Alignment / multimapping
 align: { multimap_k: 4 }     # report up to N alignments/read for allMap tracks; 1 = single-best
 ```
 
-For a complete, always-current worked example see [`test_PE/params_PE.yaml`](test_PE/params_PE.yaml). Every other key (`advanced.*` for divergent transcription, `functional_regions.*`, `pol.*` for pausing and differential contrasts, `qc.*`, `norm.*`, output toggles) has a documented default in `nextflow.config` and is filled in by the generator.
+If you don't know the barcode or UMI layout, set `detect_mode` inside `barcode` or `umi`: `auto` scans the raw reads and chooses the layout, `verify` stops the run if the reads don't match your settings, and `trust` (default) uses your settings as given.
 
-> **Differential pausing contrasts** are configured under `pol.contrasts` (a list of `[condA, tpA, condB, tpB]` comparisons). The generator does not yet emit these — add them by hand to `params.yaml` if you want module 12's treatment-vs-baseline tables. See `test_PE/params_PE.yaml` / the working `params.yaml` for the format.
+For a complete worked example see [`test_PE/params_PE.yaml`](test_PE/params_PE.yaml). Every other key (`advanced.*` for divergent transcription, `functional_regions.*`, `pol.*` for pausing and differential contrasts, `qc.*`, `norm.*`, output toggles) has a documented default in `nextflow.config` and is filled in by the generator.
+
+> **Differential pausing contrasts** are listed under `pol.contrasts` as `[condA, tpA, condB, tpB]`. The generator builds them from your sample table; check them before running.
 
 ---
 
@@ -238,95 +228,54 @@ For a complete, always-current worked example see [`test_PE/params_PE.yaml`](tes
 
 ```
 results/
-├── 05_normalized_tracks/          # Load in IGV/UCSC Browser
-│   └── <sample>/3p/*.cpm.bw        # CPM and siCPM normalized BigWigs
-├── 06_divergent_tx/               # Divergent transcription (statistical)
-│   └── <sample>/
-│       ├── divergent_transcription.bed   # High-confidence regions (BED5)
-│       └── divergent_transcription_qc.txt # Statistical QC report
-├── 07_functional_regions/         # Genomic region annotations
-│   └── <sample>/
-│       ├── functional_regions.bed
-│       └── functional_regions_summary.tsv
-├── 08_pol_metrics/                # Pol-II pausing & density
-│   └── <sample>/
-│       ├── pausing_index.tsv
-│       └── pol_density.tsv
-├── 10_qc/                         # Quality control metrics
-│   └── <sample>/qc_pol.json
-├── 11_reports/                    # Interactive HTML reports
-│   ├── cohort/
-│   │   └── global_summary.html     # Comprehensive cohort dashboard
-│   └── samples/
-│       └── <sample>/<sample>.report.html
-└── trace/                         # Pipeline performance (in output_dir)
-    ├── report.html
-    ├── timeline.html
-    └── trace.txt
+├── index.html                        # Landing page: start here
+├── 00_references/ … 04_counts/       # References, trimmed reads, alignments, raw tracks, library sizes
+├── 05_normalized_tracks/<sample>/    # CPM and siCPM bedGraph/BigWig (load in IGV/UCSC)
+├── 06_divergent_tx/<sample>/         # divergent_transcription.bed, QC report
+├── 07_functional_regions/<sample>/   # functional_regions.bed and summary
+├── 08_pol_metrics/<sample>/          # pausing_index.tsv, pol_density.tsv
+├── 08b_pol_metrics_per_replicate/    # Pol II metrics collected per replicate
+├── 09_pol_aggregate/                 # Cohort-level pausing tables and contrasts
+├── 10_qc/<sample>/                   # Alignment QC
+├── 11_reports/                       # cohort/global_summary.html, samples/<sample>/
+├── 12_cohort_qc/                     # MultiQC, PCA, correlation heatmap, IGV session, run-on table
+├── pipeline_info/versions.yml        # Tool, pipeline and Nextflow versions
+├── trace/                            # Nextflow report, timeline and trace
+└── .store/                           # Saved stage outputs used to skip unchanged stages
 ```
 
-**Note:** Intermediate outputs (00_references, 01_trimmed_fastq, 02_alignments, 03_genome_tracks, 04_counts, 09_pol_aggregate) are also produced. Trace files live in `{output_dir}/trace/`.
+**Where to look first**
 
-**`main` vs `allMap` tracks:** every track set is emitted twice — `main` (best alignment per read; use for quantitative analysis and as the default browser track) and `allMap` (every reported alignment when `align.multimap_k > 1`; use to inspect signal across repeat copies). With `align.multimap_k: 1` the two are identical.
+1. `index.html`: links to everything below
+2. `11_reports/cohort/global_summary.html`: QC, mapping uniqueness, divergent transcription, pausing, functional regions, normalization factors
+3. `11_reports/samples/<sample>/<sample>.report.html`: per-sample detail
+4. `05_normalized_tracks/`: BigWigs for a genome browser
+5. `trace/report.html`: run time and resource use
 
-**Start Here:**
-1. **`11_reports/cohort/global_summary.html`** - Comprehensive cohort analysis with:
-   - Quality control assessment and outlier detection
-   - Mapping uniqueness method and multimapper % per sample
-   - Divergent transcription patterns across conditions
-   - Pol II pausing index distributions
-   - Functional region composition analysis
-   - Normalization factor validation
-   - Interactive sample metrics table
-   
-2. **`11_reports/samples/<sample>/<sample>.report.html`** - Detailed per-sample reports
-
-3. **`05_normalized_tracks/<sample>/3p/*.cpm.bw`** - Load directly in IGV/UCSC genome browsers
-
-4. **`trace/report.html`** - Pipeline performance and resource usage
+**`main` vs `allMap` tracks:** every track set is emitted twice. `main` keeps the best alignment per read; use it for quantitative analysis. `allMap` keeps every reported alignment when `align.multimap_k > 1`; use it to inspect signal across repeat copies. With `multimap_k: 1` the two are identical.
 
 ---
 
-## Common Use Cases
+## Methods and limitations
 
-### Time-Course Heat Shock
+**Divergent transcription.** The threshold (`advanced.divergent_fdr`) ranks candidate calls. It is **not** a calibrated false discovery rate: in our tests, shuffled signal gave single-shuffle estimates of 0.58 to 0.79. Judge calls against independent data such as chromatin accessibility. Each run reports its own measurement in the QC report.
 
-```bash
-# Create sample sheet (or use config generator)
-cat > timecourse.csv << EOF
-sample,condition,timepoint,replicate,file1,file2
-t0_r1,control,0,1,data/t0_r1.fastq,
-t0_r2,control,0,2,data/t0_r2.fastq,
-t30_r1,heat,30,1,data/t30_r1.fastq,
-t30_r2,heat,30,2,data/t30_r2.fastq,
-EOF
+*Unreleased:* with `divergent_threshold: auto`, the default calibration (`divergent_calibration_method: target_peaks`) picks the smallest threshold that gives at most `divergent_target_peaks` (100,000) peaks per strand, and mitochondrial and plastid contigs are excluded (`divergent_exclude_contigs`). All three keys go under `advanced`. Set the method to `percentile` for the 1.4.0 behaviour; `divergent_calibration_percentile` applies only then.
 
-./run_pipeline.sh --samplesheet timecourse.csv
-```
+**Normalization.** CPM is always computed. siCPM needs a spike-in genome and a `control_label` that matches your baseline condition; otherwise it is disabled with a warning. *Unreleased:* gene-end normalization (`norm.gene_end_method`, including `long_gene` for 3′ ends of long genes), and a warning when spike-in reads fall below `norm.spike_min_fraction_pct` or differ more than 3-fold between replicates.
 
-### Drug Treatment with Spike-in
+---
 
-```yaml
-# params.yaml
-reference_genome: "mm39"
-spikein_genome: "dm6"
-paired_end: false
-```
+## SRA Downloads
 
-```bash
-./run_pipeline.sh --params-file params.yaml
-```
+Put the accession in `file1` and set `sample_source: srr`:
 
-### Download from SRA
-
-**Samplesheet** (SRR accessions in `file1`):
 ```csv
 sample,condition,timepoint,replicate,file1,file2
 sample1,control,0,1,SRR4454567,
 sample2,treatment,30,1,SRR4454568,
 ```
 
-**params.yaml** must include `sample_source: srr`:
 ```yaml
 sample_source: srr
 reference_genome: "hg38"
@@ -349,6 +298,8 @@ The pipeline **auto-detects** your environment, but you can force a specific pro
 | **conda** | Auto environment setup | Docker not available |
 | **conda_server** | For NFS/network storage | Conda has filesystem issues |
 | **singularity** | HPC containers | On HPC clusters |
+| **apptainer** | Apptainer containers | HPC clusters with Apptainer |
+| **podman** | Rootless containers | Docker not permitted |
 | **slurm** | SLURM scheduler | Combine with containers |
 | **performance** | External drive optimizations | Use with docker/conda via `--external-drive` |
 | **local** | System tools | Tools already installed |
@@ -364,96 +315,17 @@ The pipeline **auto-detects** your environment, but you can force a specific pro
 
 ---
 
-## Performance Optimization
+## Resuming, Storage and Performance
 
-### Pipeline Too Slow? Try These Fixes
+*Unreleased:* stages from preprocessing (module 03) onward save their outputs in `<output_dir>/.store/`. A stage whose code, parameters and inputs are unchanged is skipped, even without `work/` or `-resume`. Put parameter changes in the params file, because undeclared `--key value` overrides are not tracked.
 
-**Problem**: Pipeline running from USB/exFAT/NAS, or getting "Failed to publish file [link]" errors?
+Details, disk footprint, external-drive mode and pruning old outputs: [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
 
-**Solution**: Use **external drive mode** for correct behavior:
-
-```bash
-./run_pipeline.sh --external-drive
-```
-
-This automatically:
-- Keeps **results** on your project directory (no local space needed for outputs)
-- Fixes publish errors (uses copy instead of hard links)
-- Fixes OverlappingFileLockException (cache, temp, work on local — exFAT lacks file locking)
-- Disables scratch space (reduces file copying on slow storage)
-- Increases task parallelism for better I/O utilization
-
-**Note:** `--external-drive` puts cache, temp, and work (~10–50 GB) on local disk (`~/tmp/tracktx_*`); only results stay on the project dir. Ensure ~20–50 GB free on your internal drive.
-
-### Resuming and the stage store
-
-Every stage (modules 03 to 16) keeps its outputs in `<output_dir>/.store/<module>/<label>-<stamp>/`. The stamp is a hash of the module source, the `bin/` scripts it calls, the params it references, the container tag and its inputs. Files in `results/` are hardlinks into the store.
-
-- If the stamp is unchanged and the outputs exist, the stage is skipped, **with or without a `work/` dir** and with or without `-resume`. `work/` can be deleted after every run.
-- Change a module, a script or a param and only that stage reruns, plus the stages that consume its output (their stamps chain through the store paths). Everything upstream is skipped.
-- A past run can be restored weeks later by running it again with its params and samplesheet. Every stage whose stamp still matches is skipped.
-- `.store/_manifests/<module>/<label>-<stamp>.txt` lists what went into each stamp. Diff two of them to see why a stage reran.
-- Superseded stamps stay on disk. `scripts/prune_stage_store.sh <output_dir>` lists them (dry run); `--apply` removes all but the newest per sample and stage.
-
-Things to know:
-
-- The store holds **every declared output** of each stage, including the ones that are not published (e.g. trimmed FASTQs with `publish_trimmed_fastq: false`, merged BAMs). With `publish_mode: link` published files cost nothing extra. With `copy` (exFAT/NAS) they are stored twice.
-- Stamps see params from `-params-file` and `nextflow.config`, not undeclared `--key value` command-line overrides. Put changes in the params file.
-- `capture_tool_versions` runs every time so `pipeline_info/versions.yml` always describes the environment actually used.
-- A stage skipped because its stamp matches is not re-validated against the data on disk. If you edit or delete files inside `.store/` by hand, delete that stage's directory too.
-
-### Storage Footprint
-
-Typical sizes for a single-sample PE test run (10% subset):
-
-| Location | Size | Contents |
-|----------|------|----------|
-| **results/** | ~2.3 GB | Published outputs |
-| **work/** | ~1.7 GB | Nextflow intermediates (BAMs, bedgraphs, logs) |
-| **.cache/genomes** | ~7 GB | Reference genomes (shared across runs) |
-| **input data** | ~325 MB | Raw FASTQ (test subset) |
-
-**Largest result folders:** `01_trimmed_fastq` (~920 MB uncompressed FASTQ), `00_references` (~800 MB, mostly GTF), `02_alignments` (~270 MB), `03_genome_tracks` (~150 MB), `05_normalized_tracks` (~165 MB).
-
-**Ways to reduce footprint:**
-
-1. **Skip trimmed FASTQ** — `publish_trimmed_fastq: false` (~920 MB per sample)
-2. **Skip alignments** — `publish_alignments: false` (~270 MB per sample)
-3. **Skip GTF** — `publish_references_gtf: false` (~790 MB one-time)
-4. **Skip raw tracks** — `output.raw_tracks: false` (~150 MB; normalized tracks kept)
-5. **Skip bedGraphs** — `output.bedgraph: false` (~100 MB; BigWigs kept)
-6. **Skip allMap tracks** — `norm.emit_allmap: false` (~50 MB)
-7. **Skip 5′ tracks** — `norm.emit_5p: false` (~75 MB; 3′ always kept)
-8. **Shared genome cache** — Point `genome_cache` to a central location
-9. **Clean work dir** — `nextflow clean -f` after a successful run
-
-### Expected Performance
-
-| Sample Count | Optimized (Internal SSD) | Default (External SSD) |
-|--------------|-------------------------|------------------------|
-| 2 samples    | 30-60 min               | 2-3 hours              |
-| 4 samples    | 1-2 hours               | 4-6 hours              |
-| 8 samples    | 2-4 hours               | 8-12 hours             |
+---
 
 ## Troubleshooting
 
-When a process fails, Nextflow prints the captured output. Look for the TRACKTX ERROR block; it names the problem and the fix:
-
-```
-═══════════════════════════════════════════════════════════════════════
-TRACKTX ERROR
-═══════════════════════════════════════════════════════════════════════
-Module:  detect_divergent_transcription
-Problem: Missing Python dependencies (numpy, pandas, scikit-learn, scipy)
-Fix:     pip install numpy pandas scikit-learn scipy | Or use: -profile conda | -profile docker
-═══════════════════════════════════════════════════════════════════════
-```
-
-Full log is in the work dir (shown at the end of the error). Add `-resume` to continue after fixing the issue.
-
-Fixes for out-of-memory errors, exFAT/USB publish and file-lock failures, conda/Docker issues, stuck matplotlib font cache, unresumed runs, and more: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
-
-**Getting help:** `.nextflow.log` (run directory), `{output_dir}/trace/report.html` (resource issues), `python3 nfmon.py` (live monitor), or [open a GitHub issue](https://github.com/serhataktay/tracktx/issues).
+A failed process prints a `TRACKTX ERROR` block naming the problem and the fix. Common problems (memory, exFAT/USB, conda, Docker) are covered in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Otherwise [open a GitHub issue](https://github.com/serhataktay/tracktx/issues) and attach `.nextflow.log`.
 
 ---
 
@@ -463,15 +335,17 @@ Fixes for out-of-memory errors, exFAT/USB publish and file-lock failures, conda/
 |----------|-------------|
 | [TrackTx_config_generator.html](TrackTx_config_generator.html) | Interactive config and samplesheet generator |
 | [docs/INSTALLATION.md](docs/INSTALLATION.md) | Full install instructions (Docker, Conda, manual, Windows/WSL, system requirements) |
-| [docs/MODULES.md](docs/MODULES.md) | What each of the 17 pipeline modules does |
+| [docs/MODULES.md](docs/MODULES.md) | What each pipeline module does |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Errors, fixes, and where to look when something breaks |
 | [docs/MONITORING.md](docs/MONITORING.md) | nfmon live-monitor reference (header fields, options) |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Resuming, stage store, storage footprint, external drives |
+| [CHANGELOG.md](CHANGELOG.md) | Changes by release |
 
 ---
 
 ## Citation
 
-If TrackTx is useful for your research, please cite: [https://github.com/serhataktay/tracktx](https://github.com/serhataktay/tracktx)
+If TrackTx is useful for your research, please cite it using [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository" button).
 
 ### Key References
 - **PRO-seq**: [Kwak et al., 2013](https://doi.org/10.1126/science.1229386) - Precision run-on sequencing
