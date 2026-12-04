@@ -294,7 +294,9 @@ process preprocess_and_quality_filter_reads {
   if [[ \${NEEDS_DETECT} -eq 1 ]]; then
     echo "PREP | DETECT | At least one barcode/UMI slot uses auto or verify -- running QC scan..."
     : > barcode_umi_detect.log
-    python3 detect_barcode_umi.py --r1 "\${R1}" \${R2:+--r2 "\${R2}"} \\
+    # python3 does not search PATH for its script argument, so resolve bin/ here
+    DETECT_SCRIPT="\$(command -v detect_barcode_umi.py)"
+    python3 "\${DETECT_SCRIPT}" --r1 "\${R1}" \${R2:+--r2 "\${R2}"} \\
       --n-reads 200000 --out barcode_umi_profile.json --emit-shell \\
       > detect_vars.sh 2>>barcode_umi_detect.log
     cat detect_vars.sh >> barcode_umi_detect.log
@@ -320,7 +322,7 @@ process preprocess_and_quality_filter_reads {
       # would skip the specific tracktx_error message below in favor of a
       # generic "Unexpected process failure". Bash exempts a command's exit
       # status from triggering errexit when that command IS the `if` test.
-      if BC1_CHECK=\$(python3 detect_barcode_umi.py --profile-in barcode_umi_profile.json \\
+      if BC1_CHECK=\$(python3 "\${DETECT_SCRIPT}" --profile-in barcode_umi_profile.json \\
         --check-kind barcode --check-read "\${BC1_READ}" --check-location "\${BC1_LOCATION}" \\
         --check-length "\${BC1_LENGTH}" --tolerance "\${BC1_DETECT_TOL}" 2>>barcode_umi_detect.log); then
         BC1_CHECK_RC=0
@@ -349,7 +351,7 @@ PYEOF
 
     # ── Barcode 2: auto (excludes barcode 1's corner so it isn't proposed twice) ──
     if [[ "\${BC2_DETECT_MODE}" == "auto" && \${BC2_ENABLED} -eq 1 ]]; then
-      python3 detect_barcode_umi.py --profile-in barcode_umi_profile.json \\
+      python3 "\${DETECT_SCRIPT}" --profile-in barcode_umi_profile.json \\
         --exclude-read "\${BC1_READ}" --exclude-location "\${BC1_LOCATION}" \\
         --emit-shell --out /dev/null > detect_vars_bc2.sh 2>>barcode_umi_detect.log
       cat detect_vars_bc2.sh >> barcode_umi_detect.log
@@ -367,7 +369,7 @@ PYEOF
 
     # ── Barcode 2: verify ──
     if [[ "\${BC2_DETECT_MODE}" == "verify" && \${BC2_ENABLED} -eq 1 ]]; then
-      if BC2_CHECK=\$(python3 detect_barcode_umi.py --profile-in barcode_umi_profile.json \\
+      if BC2_CHECK=\$(python3 "\${DETECT_SCRIPT}" --profile-in barcode_umi_profile.json \\
         --check-kind barcode --check-read "\${BC2_READ}" --check-location "\${BC2_LOCATION}" \\
         --check-length "\${BC2_LENGTH}" --tolerance "\${BC2_DETECT_TOL}" 2>>barcode_umi_detect.log); then
         BC2_CHECK_RC=0
@@ -407,7 +409,7 @@ PYEOF
 
     # ── UMI: verify ──
     if [[ "\${UMI_DETECT_MODE}" == "verify" && \${UMI_ENABLED} -eq 1 ]]; then
-      if UMI_CHECK=\$(python3 detect_barcode_umi.py --profile-in barcode_umi_profile.json \\
+      if UMI_CHECK=\$(python3 "\${DETECT_SCRIPT}" --profile-in barcode_umi_profile.json \\
         --check-kind umi --check-read "\${UMI_READ}" --check-location "\${UMI_LOCATION}" \\
         --check-length "\${UMI_LENGTH}" --tolerance "\${UMI_DETECT_TOL}" 2>>barcode_umi_detect.log); then
         UMI_CHECK_RC=0
