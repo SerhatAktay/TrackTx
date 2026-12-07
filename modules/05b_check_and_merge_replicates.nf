@@ -98,6 +98,16 @@ process check_and_merge_replicates {
           emit: passthrough_bams,
           optional: true
 
+    // Per-replicate UMI-deduplicated BAMs (merge branch only, UMI on). The merged
+    // BAM is deduplicated downstream in module 06, but per-replicate Pol-II
+    // metrics (step 13b) need each replicate deduplicated on its own; without
+    // this they would be computed on the raw alignment BAMs (PCR duplicates
+    // included). Named <sample_id>.bam. Not published (subdirectory).
+    tuple val(condition), val(timepoint),
+          path("replicate_dedup/*.bam"),
+          emit: replicate_dedup_bams,
+          optional: true
+
     // Use condition+timepoint in the filename so each parallel invocation
     // produces a uniquely-named file.  main.nf collects and concatenates
     // these into a single cohort concordance_report.tsv via collectFile.
@@ -163,6 +173,7 @@ process check_and_merge_replicates {
   # ── Collect BAM files ──────────────────────────────────────────────────────
   # Nextflow stages files flat; reconstruct lists from staged names
   FILTERED_BAMS=()
+  FILTERED_SIDS=()
   ALLMAP_BAMS=()
   SPIKE_BAMS=()
 
@@ -171,8 +182,8 @@ process check_and_merge_replicates {
     for f in *.bam; do
       [[ "\$f" == *"allMap"* ]] && continue
       [[ "\$f" == *"spikein"* ]] && continue
-      [[ "\$f" == "\${sid}.bam" ]] && FILTERED_BAMS+=("\$f") && break
-      [[ "\$f" == "\${sid}_"*.bam ]] && FILTERED_BAMS+=("\$f") && break
+      [[ "\$f" == "\${sid}.bam" ]] && FILTERED_BAMS+=("\$f") && FILTERED_SIDS+=("\$sid") && break
+      [[ "\$f" == "\${sid}_"*.bam ]] && FILTERED_BAMS+=("\$f") && FILTERED_SIDS+=("\$sid") && break
     done
     for f in *allMap*.bam; do
       [[ "\$f" == *"\${sid}"* ]] && ALLMAP_BAMS+=("\$f") && break
@@ -361,6 +372,34 @@ PYEOF
       with_io_lock samtools index -@ ${task.cpus} "\${MERGED_PREFIX}.spikein.merged.bam"
     else
       touch "\${MERGED_PREFIX}.spikein.merged.bam"
+    fi
+
+    # ── Per-replicate UMI deduplication (for step 13b per-replicate metrics) ──
+    # Same sharded umi_tools routine module 06 applies to the merged BAM, run on
+    # each replicate BAM on its own, so per-replicate counts are comparable to
+    # the unmerged path and to the merged result.
+    UMI_ENABLED="${params.umi?.enabled ? 'true' : 'false'}"
+    UMI_LENGTH=${params.umi?.length ?: 0}
+    IS_PE="${params.paired_end ? 'true' : 'false'}"
+    if [[ "\${UMI_ENABLED}" == "true" && \${UMI_LENGTH} -gt 0 ]]; then
+      mkdir -p replicate_dedup
+      export MPLCONFIGDIR="\${TMPDIR:-/tmp}/matplotlib"
+      THREADS=${task.cpus}
+      readonly FLAG_PRIMARY_MAPPED=260
+      source tracktx_umi_dedup.sh
+      for i in "\${!FILTERED_BAMS[@]}"; do
+        rep_bam="\${FILTERED_BAMS[\$i]}"
+        rep_sid="\${FILTERED_SIDS[\$i]}"
+        SAMPLE_ID="\${rep_sid}"
+        if command -v umi_tools >/dev/null 2>&1 \\
+           && perform_umi_dedup "\${rep_bam}" "replicate_dedup/\${rep_sid}.bam" "\${IS_PE}" "replicate_dedup/\${rep_sid}.dedup_stats.txt"; then
+          echo "MERGE | DEDUP | \${rep_sid}: per-replicate deduplicated BAM written"
+        else
+          # Same fallback as module 06: keep going with the undeduplicated BAM.
+          echo "MERGE | WARNING | \${rep_sid}: UMI deduplication unavailable/failed; per-replicate BAM is NOT deduplicated"
+          cp "\${rep_bam}" "replicate_dedup/\${rep_sid}.bam"
+        fi
+      done
     fi
 
     echo -e "\${CONDITION}\\t\${TIMEPOINT}\\t\${SAMPLE_IDS[*]}\\t\${MIN_CORR}\\t\${CONCORDANCE_METHOD}\\tyes" \\

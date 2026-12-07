@@ -1,0 +1,127 @@
+nextflow_process {
+
+    name "Test Process check_and_merge_replicates"
+    script "modules/05b_check_and_merge_replicates.nf"
+    process "check_and_merge_replicates"
+
+    // Regression tests for the per-replicate UMI dedup added to module 05b.
+    // Step 13b (per-replicate Pol-II metrics) used to read the raw aligned BAMs
+    // for merged groups, so PCR duplicates inflated every per-replicate count.
+    // 05b now deduplicates each replicate on its own before merging.
+    //
+    // Fixtures (tests/fixtures/dedup05b_*.bam, rebuilt by
+    // tests/fixtures/make_05b_dedup_fixtures.sh): two concordant replicates,
+    // each molecule sequenced twice (exact PCR duplicate, same UMI).
+    //   SE: 110 reads -> 55 after dedup per replicate
+    //   PE: 220 reads -> 110 after dedup per replicate (55 pairs)
+    // The dedup counts are asserted from merge_replicates.log (the shared
+    // perform_umi_dedup prints "Reads before/after"), so the host needs no
+    // samtools.
+
+    test("single-end: each replicate is UMI-deduplicated before merge") {
+
+        when {
+            params {
+                umi = [ enabled: true, length: 6 ]
+                paired_end = false
+            }
+            process {
+                """
+                input[0] = Channel.of(
+                    tuple(
+                        'ctrl', '0',
+                        ['dedup05b_SE_repA', 'dedup05b_SE_repB'],
+                        [file("\${baseDir}/tests/fixtures/dedup05b_SE_repA.bam"),
+                         file("\${baseDir}/tests/fixtures/dedup05b_SE_repB.bam")],
+                        [],
+                        []
+                    )
+                )
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.merged_bams.size() == 1
+
+            def dedup = process.out.replicate_dedup_bams
+            assert dedup.size() == 1
+            def names = dedup[0][2].collect { file(it.toString()).name }.sort()
+            assert names == ['dedup05b_SE_repA.bam', 'dedup05b_SE_repB.bam']
+
+            def log = path(process.out.log[0]).text
+            assert log.count('Reads before: 110') == 2
+            assert log.count('Reads after: 55')   == 2
+        }
+    }
+
+    test("paired-end: each replicate is UMI-deduplicated before merge") {
+
+        when {
+            params {
+                umi = [ enabled: true, length: 6 ]
+                paired_end = true
+            }
+            process {
+                """
+                input[0] = Channel.of(
+                    tuple(
+                        'ctrl', '0',
+                        ['dedup05b_PE_repA', 'dedup05b_PE_repB'],
+                        [file("\${baseDir}/tests/fixtures/dedup05b_PE_repA.bam"),
+                         file("\${baseDir}/tests/fixtures/dedup05b_PE_repB.bam")],
+                        [],
+                        []
+                    )
+                )
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.merged_bams.size() == 1
+
+            def dedup = process.out.replicate_dedup_bams
+            assert dedup.size() == 1
+            def names = dedup[0][2].collect { file(it.toString()).name }.sort()
+            assert names == ['dedup05b_PE_repA.bam', 'dedup05b_PE_repB.bam']
+
+            def log = path(process.out.log[0]).text
+            assert log.count('Reads before: 220') == 2
+            assert log.count('Reads after: 110')  == 2
+        }
+    }
+
+    test("UMI off: merge still happens and no per-replicate dedup BAMs are emitted") {
+
+        when {
+            params {
+                umi = [ enabled: false ]
+                paired_end = false
+            }
+            process {
+                """
+                input[0] = Channel.of(
+                    tuple(
+                        'ctrl', '0',
+                        ['dedup05b_SE_repA', 'dedup05b_SE_repB'],
+                        [file("\${baseDir}/tests/fixtures/dedup05b_SE_repA.bam"),
+                         file("\${baseDir}/tests/fixtures/dedup05b_SE_repB.bam")],
+                        [],
+                        []
+                    )
+                )
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert process.out.merged_bams.size() == 1
+            assert process.out.replicate_dedup_bams.size() == 0
+            assert !path(process.out.log[0]).text.contains('DEDUP')
+        }
+    }
+}
