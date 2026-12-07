@@ -850,6 +850,8 @@ optgroup{ color:var(--fg); }
         <div class="select">
           <select id="div_preset">
             <option value="">— Custom / manual —</option>
+            <option value="mammal">Mammal (benchmarked) — general and enhancers</option>
+            <option value="plant">Plant (benchmarked) — general and promoters</option>
             <option value="default">Default — General-purpose, balanced</option>
             <option value="enhancer">Enhancer-focused — Require symmetrical bidirectional signal</option>
             <option value="promoter">Promoter-focused — Allow stronger directional signal</option>
@@ -859,6 +861,9 @@ optgroup{ color:var(--fg); }
         <p class="help">
           Choose a preset to pre-fill parameters for your use case. Species-specific defaults are applied first, then this preset.
           You can still adjust any value manually below.
+          <br>"Benchmarked" presets were tested on public PRO-seq data (human, mouse, dog; four plants, judged on gene
+          annotation only). They improve recall, not certainty: calls are ranked candidates in every setting. On
+          low-depth mammalian libraries the mammal preset did worse than the defaults.
         </p>
       </div>
       
@@ -869,7 +874,7 @@ optgroup{ color:var(--fg); }
             <input class="input small-input" id="div_thr" value="auto" placeholder="auto or number">
             <p class="help">
               <strong>Per-bin signal minimum.</strong><br>
-              • <code>auto</code> = percentile of background (see Calibration below)<br>
+              • <code>auto</code> = chosen from your data (see Calibration below)<br>
               • Or specify a number (e.g., 1.0, 2.0)
             </p>
           </div>
@@ -888,12 +893,13 @@ optgroup{ color:var(--fg); }
         <div class="column">
           <div class="field">
             <label class="label">Posterior threshold (<code>divergent_fdr</code>)</label>
-            <input class="input small-input" id="div_fdr" type="number" step="0.01" min="0.001" max="0.5" value="0.08">
+            <input class="input small-input" id="div_fdr" type="number" step="0.01" min="0.001" max="1" value="0.7">
             <p class="help">
               <strong>Statistical stringency.</strong><br>
-              • 0.08 = recommended default (sensitive, but controlled)<br>
-              • 0.05 = more conservative (fewer regions)<br>
-              • 0.10 = maximum sensitivity (more regions, more FP)
+              Ranks candidates; it is not a calibrated error rate.<br>
+              • 0.7 = recommended (eukaryotes)<br>
+              • Below 0.2 keeps only a small part of the candidates<br>
+              • Bacteria: try 0.08 (0.7 returned almost nothing on <em>E. coli</em>)
             </p>
           </div>
         </div>
@@ -1121,9 +1127,28 @@ optgroup{ color:var(--fg); }
       <div class="columns mt-3">
         <div class="column">
           <div class="field">
+            <label class="label">Calibration Method</label>
+            <div class="select">
+              <select id="div_cal_method">
+                <option value="target_peaks" selected>target_peaks</option>
+                <option value="percentile">percentile</option>
+              </select>
+            </div>
+            <p class="help">How "auto" picks the threshold.</p>
+          </div>
+        </div>
+        <div class="column">
+          <div class="field">
+            <label class="label">Target Peaks</label>
+            <input class="input small-input" id="div_target_peaks" type="number" step="25000" min="1000" value="100000">
+            <p class="help">target_peaks method: max peaks per strand. Higher = lower threshold.</p>
+          </div>
+        </div>
+        <div class="column">
+          <div class="field">
             <label class="label">Calibration Percentile</label>
             <input class="input small-input" id="div_cal_pct" type="number" step="5" min="50" max="99" value="65">
-            <p class="help">Percentile for auto threshold. Lower = more sites (65–75 typical; 65 recommended).</p>
+            <p class="help">percentile method only. Lower = more sites.</p>
           </div>
         </div>
         <div class="column">
@@ -1147,7 +1172,7 @@ optgroup{ color:var(--fg); }
               <input type="checkbox" id="div_cal_bg_lower">
               Sample lower 50% of bins for threshold
             </label>
-            <p class="help">Avoids inflating threshold from hotspots.</p>
+            <p class="help">percentile method only.</p>
           </div>
         </div>
         <div class="column">
@@ -1749,9 +1774,9 @@ function collectAnalysisWarnings(){
     warnings.push('Custom genome requires a GTF file (gtf_path or gtf_url) -- the pipeline will fail immediately without one.');
   }
   // FDR sanity
-  const fdrVal = parseFloat($('#div_fdr')?.value || '0.08');
-  if(isFinite(fdrVal) && fdrVal > 0.2){
-    warnings.push('A divergent posterior threshold above 0.2 may produce many false positives.');
+  const fdrVal = parseFloat($('#div_fdr')?.value || '0.7');
+  if(isFinite(fdrVal) && fdrVal < 0.2){
+    warnings.push('A divergent_fdr below 0.2 keeps only a small part of the candidates (intended mainly for bacteria).');
   }
   // Pairing window
   const ntWin = parseInt($('#div_win')?.value || '1000', 10);
@@ -1866,7 +1891,9 @@ function buildYAML(){
   const div = {
     threshold:  (divThrVal === 'auto' || divThrVal === '') ? 'auto' : parseFloat(divThrVal),
     sum_thr:    (divSumVal === 'auto' || divSumVal === '') ? 'auto' : parseFloat(divSumVal),
-    fdr:        parseFloat($('#div_fdr').value||'0.08'),
+    fdr:        parseFloat($('#div_fdr').value||'0.7'),
+    cal_method: $('#div_cal_method').value,
+    target_peaks: parseInt($('#div_target_peaks').value||'100000',10) || 100000,
     nt_window:  parseInt($('#div_win').value||'1000',10),
     bin_gap:    parseInt($('#div_bin_gap').value||'100',10),
     balance:    parseFloat($('#div_bal').value||'0') || 0,
@@ -2087,12 +2114,17 @@ function buildYAML(){
   const divPreset = $('#div_preset')?.value || '';
   const divergentProfile = `${speciesProfileKey}_${divPreset || 'custom'}`;
   y += `  divergent_profile: ${mono(divergentProfile)}  # label only (species_preset), does not affect detection\n`;
-  y += `  divergent_threshold: ${div.threshold === 'auto' ? 'auto' : div.threshold}  # auto = ${div.cal_pct}th percentile\n`;
+  y += `  divergent_threshold: ${div.threshold === 'auto' ? 'auto' : div.threshold}  # auto = chosen by the calibration method\n`;
   y += `  divergent_sum_thr: ${div.sum_thr === 'auto' ? 'auto' : div.sum_thr}      # auto = ${div.cal_mult}x threshold\n`;
   y += `  divergent_fdr: ${div.fdr}          # posterior threshold (ranks calls; not a calibrated error rate)\n`;
-  y += `  divergent_calibration_percentile: ${div.cal_pct}   # Targets 50-100K sites\n`;
+  y += `  divergent_calibration_method: ${div.cal_method}\n`;
+  if(div.cal_method === 'percentile'){
+    y += `  divergent_calibration_percentile: ${div.cal_pct}\n`;
+    y += `  divergent_calibration_background_lower: ${div.cal_bg_lower}\n`;
+  }else{
+    y += `  divergent_target_peaks: ${div.target_peaks}   # max peaks per strand\n`;
+  }
   y += `  divergent_calibration_sum_multiplier: ${div.cal_mult}\n`;
-  y += `  divergent_calibration_background_lower: ${div.cal_bg_lower}\n`;
   y += `  divergent_merge_gap: ${div.merge_gap}    # Merge overlapping regions (bp)\n`;
   y += `  divergent_nt_window: ${div.nt_window}     # Pairing window (bp)\n`;
   y += `  divergent_bin_gap: ${div.bin_gap}        # Bin merge gap (bp)\n`;
@@ -2408,21 +2440,30 @@ function copyYAML(){
 
 /* ====================== Divergent Presets ====================== */
 const DIV_PRESETS = {
+  // mammal / plant: chosen by a parameter grid scored on held-out chromosomes (target_peaks calibration)
+  mammal: {
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 800000, nt_window: 1000, bin_gap: 25,
+    balance: 0, cal_mult: 10, merge_gap: 150
+  },
+  plant: {
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 400000, nt_window: 1000, bin_gap: 25,
+    balance: 0, cal_mult: 3, merge_gap: 50
+  },
   default: {
-    thr: 'auto', sum: 'auto', fdr: 0.08, nt_window: 1000, bin_gap: 100,
-    balance: 0, cal_pct: 65, cal_mult: 1.5, merge_gap: 150, cal_bg_lower: false
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 100000, nt_window: 1000, bin_gap: 100,
+    balance: 0, cal_mult: 1.5, merge_gap: 150
   },
   enhancer: {
-    thr: 'auto', sum: 'auto', fdr: 0.05, nt_window: 1000, bin_gap: 100,
-    balance: 0.4, cal_pct: 72, cal_mult: 3, merge_gap: 500, cal_bg_lower: false
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 100000, nt_window: 1000, bin_gap: 100,
+    balance: 0.4, cal_mult: 3, merge_gap: 500
   },
   promoter: {
-    thr: 'auto', sum: 'auto', fdr: 0.05, nt_window: 1000, bin_gap: 100,
-    balance: 0, cal_pct: 75, cal_mult: 3, merge_gap: 500, cal_bg_lower: false
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 100000, nt_window: 1000, bin_gap: 100,
+    balance: 0, cal_mult: 3, merge_gap: 500
   },
   max_sensitivity: {
-    thr: 'auto', sum: 'auto', fdr: 0.08, nt_window: 1200, bin_gap: 150,
-    balance: 0, cal_pct: 70, cal_mult: 3, merge_gap: 500, cal_bg_lower: true
+    thr: 'auto', sum: 'auto', fdr: 0.7, target_peaks: 100000, nt_window: 1200, bin_gap: 150,
+    balance: 0, cal_mult: 3, merge_gap: 500
   }
 };
 
@@ -2434,11 +2475,10 @@ const SPECIES_PROFILES = {
     divergent: {
       nt_window: 1000,
       bin_gap: 100,
-      cal_pct: 65,
       cal_mult: 1.5,
       merge_gap: 150,
       balance: 0.0,
-      fdr: 0.08
+      fdr: 0.7
     },
     functional: {
       prom_up: 500,
@@ -2456,11 +2496,10 @@ const SPECIES_PROFILES = {
     divergent: {
       nt_window: 800,
       bin_gap: 100,
-      cal_pct: 70,
       cal_mult: 2.0,
       merge_gap: 150,
       balance: 0.0,
-      fdr: 0.08
+      fdr: 0.7
     },
     functional: {
       prom_up: 400,
@@ -2478,11 +2517,10 @@ const SPECIES_PROFILES = {
     divergent: {
       nt_window: 500,
       bin_gap: 80,
-      cal_pct: 70,
       cal_mult: 2.0,
       merge_gap: 100,
       balance: 0.0,
-      fdr: 0.08
+      fdr: 0.7
     },
     functional: {
       prom_up: 250,
@@ -2500,11 +2538,10 @@ const SPECIES_PROFILES = {
     divergent: {
       nt_window: 1000,
       bin_gap: 100,
-      cal_pct: 65,
       cal_mult: 1.5,
       merge_gap: 150,
       balance: 0.0,
-      fdr: 0.08
+      fdr: 0.7
     },
     functional: {
       prom_up: 500,
@@ -2569,7 +2606,7 @@ function applySpeciesProfileToUI(){
   // Apply divergent defaults as suggestions (before any preset overlay)
   if(document.getElementById('div_win'))        document.getElementById('div_win').value = profile.divergent.nt_window;
   if(document.getElementById('div_bin_gap'))    document.getElementById('div_bin_gap').value = profile.divergent.bin_gap;
-  if(document.getElementById('div_cal_pct'))    document.getElementById('div_cal_pct').value = profile.divergent.cal_pct;
+  if(document.getElementById('div_target_peaks')) document.getElementById('div_target_peaks').value = 100000;
   if(document.getElementById('div_cal_mult'))   document.getElementById('div_cal_mult').value = profile.divergent.cal_mult;
   if(document.getElementById('div_merge_gap'))  document.getElementById('div_merge_gap').value = profile.divergent.merge_gap;
   if(document.getElementById('div_bal'))        document.getElementById('div_bal').value = profile.divergent.balance;
@@ -2580,6 +2617,8 @@ function applySpeciesProfileToUI(){
   if(info){
     info.textContent = `Species profile: ${profile.label} (ref=${refGenome})`;
   }
+  // a selected preset stays in force when the genome changes
+  applyDivPreset();
 }
 
 function applyDivPreset(){
@@ -2592,10 +2631,10 @@ function applyDivPreset(){
   $('#div_win').value = p.nt_window;
   $('#div_bin_gap').value = p.bin_gap;
   $('#div_bal').value = p.balance;
-  $('#div_cal_pct').value = p.cal_pct;
+  $('#div_cal_method').value = 'target_peaks';
+  $('#div_target_peaks').value = p.target_peaks;
   $('#div_cal_mult').value = p.cal_mult;
   $('#div_merge_gap').value = p.merge_gap;
-  $('#div_cal_bg_lower').checked = p.cal_bg_lower;
   fillPreview();
 }
 
