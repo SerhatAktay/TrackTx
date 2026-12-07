@@ -567,6 +567,23 @@ optgroup{ color:var(--fg); }
           </div>
         </div>
         
+        <div class="field mt-3" id="readthroughBlock" style="display:none">
+          <label class="checkbox">
+            <input type="checkbox" id="readthroughFix">
+            <strong>Short inserts can read through into the opposite end's UMI/barcode</strong>
+          </label>
+          <p class="help">
+            Paired-end only. When the insert is shorter than the read, R2 runs through the insert and
+            then through the reverse complement of the UMI/barcode sitting at the 5' end of R1 (and the other
+            way round). A plain adapter trims the adapter but leaves those UMI/barcode bases at the 3' end.
+            This option puts N wildcards (UMI + barcode length) in front of the adapter on the read that reads through,
+            and sets <code>min_overlap</code> to that length + 3 so reads with no adapter are not shortened.
+            Off by default; it needs the UMI/barcode settings below to be correct.
+            Reads that end inside the UMI or within 2 bases of the adapter cannot be recovered this way.
+          </p>
+          <p class="help mono" id="readthroughPreview"></p>
+        </div>
+
         <div class="field mt-3">
           <label class="label">Cutadapt Extra Options (advanced)</label>
           <input class="input" id="cutadapt_extra" placeholder="--minimum-length=20 --quality-cutoff=15">
@@ -1528,6 +1545,42 @@ function setAdapterPreset(){
   }
 }
 
+function readthroughPlan(){
+  const on = !!$('#readthroughFix')?.checked && isPE() && $('#enableAdapters').checked;
+  const inRead = {R1:0, R2:0};
+  const add = (enableId, lenId, endName, readName) => {
+    if(!$(enableId)?.checked) return;
+    if(document.querySelector(`input[name="${endName}"]:checked`)?.value !== '5') return;
+    const rd = document.querySelector(`input[name="${readName}"]:checked`)?.value || 'R1';
+    inRead[rd] += parseInt($(lenId)?.value || '0', 10) || 0;
+  };
+  add('#enableUMI', '#umi_length', 'umi_end', 'umi_read');
+  add('#enableBarcode', '#barcode_length', 'barcode_end', 'barcode_read');
+  return {on, r1:inRead.R1, r2:inRead.R2};
+}
+// Bases at the 5' end of R1 are read through by R2 (so adapter2 gets the N prefix), and vice versa.
+function effectiveAdapters(a1, a2){
+  const p = readthroughPlan();
+  if(!p.on) return {a1, a2, applied:false};
+  const wrap = (ad, L) => (ad && L > 0) ? 'N'.repeat(L) + ad + ';min_overlap=' + (L + 3) : ad;
+  const e = {a1: wrap(a1, p.r2), a2: wrap(a2, p.r1)};
+  e.applied = (e.a1 !== a1) || (e.a2 !== a2);
+  return e;
+}
+function updateReadthroughPreview(){
+  const blk = $('#readthroughBlock'); if(!blk) return;
+  blk.style.display = (isPE() && $('#enableAdapters').checked) ? 'block' : 'none';
+  const pv = $('#readthroughPreview'); if(!pv) return;
+  if(!$('#readthroughFix').checked){ pv.textContent = ''; return; }
+  const e = effectiveAdapters($('#adapter1')?.value || '', $('#adapter2')?.value || '');
+  pv.textContent = e.applied
+    ? `adapter1: ${e.a1}  |  adapter2: ${e.a2}`
+    : 'No UMI/barcode at the 5\' end of R1 or R2 is configured, so nothing is added.';
+}
+document.addEventListener('input', updateReadthroughPreview);
+document.addEventListener('change', updateReadthroughPreview);
+document.addEventListener('DOMContentLoaded', updateReadthroughPreview);
+
 function toggleSraOptions(){
   const show = (source() === 'srr');
   toggleBlock('sraOptions', show);
@@ -1938,8 +1991,10 @@ function buildYAML(){
   y += `adapter_trimming:\n`;
   y += `  enabled: ${trimOn}\n`;
   y += `  preset: ${mono(preset)}\n`;
-  y += `  adapter1: ${mono(adapter1)}\n`;
-  y += `  adapter2: ${mono(adapter2)}\n`;
+  const effAd = effectiveAdapters(adapter1, adapter2);
+  if(effAd.applied) y += `  # N-prefixed adapter(s): UMI/barcode readthrough fix (see README, "Readthrough into the UMI/barcode")\n`;
+  y += `  adapter1: ${mono(effAd.a1)}\n`;
+  y += `  adapter2: ${mono(effAd.a2)}\n`;
   y += `  minlen: 12\n\n`;
 
   y += `# Quality control\n`;
