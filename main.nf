@@ -1070,8 +1070,8 @@ Paths are relative to: ${projectDir}"""
   //
   // When replicates are merged, the cohort table above is n=1 per condition and
   // cannot support per-gene statistics. Here we run the SAME gene-metric
-  // calculation on each individual replicate BAM (captured pre-merge from
-  // align_reads_to_genome) and concatenate to a tidy long table the user can
+  // calculation on each individual replicate BAM (pre-merge; UMI-deduplicated when
+  // UMI dedup is on) and concatenate to a tidy long table the user can
   // feed into DESeq2/edgeR. Gene metrics depend only on BAM + GTF, so the
   // functional-region bed and normalized bedGraph inputs are passed as empty
   // placeholders (density output is skipped; gene metrics are unaffected).
@@ -1083,8 +1083,31 @@ Paths are relative to: ${projectDir}"""
       log.info "-".multiply(80)
     }
 
-    def per_rep_pol_in = align_reads_to_genome.out[0]
-      .map { sid, filt_bam, _all_bam, _spike, c, t, r ->
+    // Which BAM represents each replicate. With UMI dedup on, the aligned BAMs
+    // still contain PCR duplicates, so use the deduplicated ones:
+    //   • replicates that were merged: deduplicated individually in module 05b
+    //   • replicates kept separate (single replicate, or failed concordance):
+    //     module 06 already deduplicated them (replicate index != 0; merged = 0)
+    // Without UMI dedup there is nothing to deduplicate: use the aligned BAM.
+    def umi_dedup_on = params.umi?.enabled && ((params.umi?.length ?: 0) as int) > 0
+    def per_rep_meta = align_reads_to_genome.out[0]
+      .map { sid, _filt_bam, _all_bam, _spike, c, t, r -> tuple(sid, c, t, r) }
+
+    def per_rep_bam_ch = umi_dedup_on
+      ? check_and_merge_replicates.out.replicate_dedup_bams
+          .flatMap { _c, _t, bams -> [bams].flatten().collect { b -> tuple(b.baseName, b) } }
+          .mix(
+            generate_coverage_tracks.out.bam_for_tracks
+              .filter { _sid, _bam, _c, _t, r -> (r as int) != 0 }
+              .map    { sid, bam, _c, _t, _r -> tuple(sid, bam) }
+          )
+          .join(per_rep_meta)
+          .map { sid, bam, c, t, r -> tuple(sid, bam, c, t, r) }
+      : align_reads_to_genome.out[0]
+          .map { sid, filt_bam, _all_bam, _spike, c, t, r -> tuple(sid, filt_bam, c, t, r) }
+
+    def per_rep_pol_in = per_rep_bam_ch
+      .map { sid, filt_bam, c, t, r ->
         tuple(sid, filt_bam,
               file(noBGPath),                 // func_bed placeholder (empty → density skipped)
               file(noBGPosPath), file(noBGNegPath),   // cpm 3' bedGraphs (empty)
