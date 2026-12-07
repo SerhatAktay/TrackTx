@@ -218,6 +218,24 @@ align: { multimap_k: 4 }     # report up to N alignments/read for allMap tracks;
 
 If you don't know the barcode or UMI layout, set `detect_mode` inside `barcode` or `umi`: `auto` scans the raw reads and chooses the layout, `verify` stops the run if the reads don't match your settings, and `trust` (default) uses your settings as given.
 
+#### Readthrough into the UMI or barcode (paired-end)
+
+When the insert is shorter than the read, R2 runs through the insert, then through the reverse complement of the UMI or barcode at the 5' end of R1, and then into the adapter (and the same the other way round if the UMI is on R2). Trimming the plain adapter removes the adapter but leaves those UMI or barcode bases at the 3' end of the read, which can disturb alignment.
+
+The fix needs no code change: put one `N` per UMI and barcode base in front of the adapter of the read that reads through, and set a per-adapter minimum overlap of that length plus 3.
+
+```yaml
+adapter_trimming:
+  adapter1: "AGATCGGAAGAGCACACGTCTGAACTC"
+  adapter2: "NNNNNNNGATCGTCGGACTGTAGAACTCTGAAC;min_overlap=10"   # 7-nt UMI on R1
+```
+
+- The overlap setting matters. Cutadapt counts the `N`s towards the minimum overlap, so with the default of 3 every read matches the `N`s alone and loses its last bases, adapter or not. With `min_overlap` = length + 3, a match needs at least 3 real adapter bases, the same evidence a plain adapter needs. On synthetic 60-nt reads with a 7-nt UMI, the plain adapter left the UMI on every readthrough read; `N`s with the default overlap trimmed 100% of reads including those with no adapter; `N`s with `min_overlap=10` trimmed the readthrough reads to the true insert and left 98% of adapter-free reads untouched, the same as the plain adapter.
+- Use the length of everything at the 5' end of the opposite read: UMI plus barcode.
+- Reads that end inside the UMI, or within 2 bases of the start of the adapter, cannot be recovered this way, because there is nothing to anchor the match.
+- Check the cutadapt report (`cutadapt_report.txt`). "Reads with adapters" for the N-prefixed adapter should be close to what the plain adapter gives. A value near 100% means the overlap is too low.
+- The [config generator](TrackTx_config_generator.html) fills in the adapter strings for you: in step 5, tick "Short inserts can read through into the opposite end's UMI/barcode". It is off by default and uses the UMI and barcode settings you entered.
+
 For a complete worked example see [`test_PE/params_PE.yaml`](test_PE/params_PE.yaml). Every other key (`advanced.*` for divergent transcription, `functional_regions.*`, `pol.*` for pausing and differential contrasts, `qc.*`, `norm.*`, output toggles) has a documented default in `nextflow.config` and is filled in by the generator.
 
 > **Differential pausing contrasts** are listed under `pol.contrasts` as `[condA, tpA, condB, tpB]`. The generator builds them from your sample table; check them before running.
