@@ -91,6 +91,7 @@
 //   divergent_nt_window     : Max edge-to-edge gap for pairing (default: 'auto' -- organism-aware, 1000bp ceiling)
 //   divergent_balance      : Min balance ratio for initial pairing (default: 0.0)
 //   divergent_bin_gap       : Max gap within peaks (default: 'auto' -- organism-aware, 100bp ceiling)
+//   divergent_bg_window    : Local-background flank for scoring, bp (default: 'auto' -- organism-aware, 5000bp ceiling)
 //
 // Dependencies:
 //   • Python 3.7+
@@ -341,6 +342,10 @@ process detect_divergent_transcription {
   CAL_BG_ARG=""
   [[ "\${CAL_BG_LOWER}" == "true" ]] && CAL_BG_ARG="--calibration-background-lower"
 
+  BG_WINDOW_ARG=""
+  BG_WINDOW="${params.advanced?.divergent_bg_window ?: 'auto'}"
+  [[ "\${BG_WINDOW}" != "auto" ]] && BG_WINDOW_ARG="--bg-window \${BG_WINDOW}"
+
   # Calibration method: target_peaks (default) | percentile; mito/plastid contigs dropped
   CAL_METHOD="${params.advanced?.divergent_calibration_method ?: 'target_peaks'}"
   TARGET_PEAKS="${params.advanced?.divergent_target_peaks ?: 100000}"
@@ -371,6 +376,7 @@ process detect_divergent_transcription {
     \${NT_WINDOW_ARG} \\
     \${BIN_GAP_ARG} \\
     \${MERGE_GAP_ARG} \\
+    \${BG_WINDOW_ARG} \\
     \${CAL_BG_ARG} \\
     \${QC_ARG}
   

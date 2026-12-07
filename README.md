@@ -278,7 +278,7 @@ results/
 
 **Divergent transcription.** The threshold (`advanced.divergent_fdr`) ranks candidate calls. It is **not** a calibrated false discovery rate: in our tests, shuffled signal gave single-shuffle estimates of 0.58 to 0.79. Judge calls against independent data such as chromatin accessibility. Each run reports its own measurement in the QC report.
 
-*Unreleased:* with `divergent_threshold: auto`, the default calibration (`divergent_calibration_method: target_peaks`) picks the smallest threshold that gives at most `divergent_target_peaks` (100,000) peaks per strand, and mitochondrial and plastid contigs are excluded (`divergent_exclude_contigs`). All three keys go under `advanced`. Set the method to `percentile` for the 1.4.0 behaviour; `divergent_calibration_percentile` applies only then.
+*Unreleased:* with `divergent_threshold: auto`, the default calibration (`divergent_calibration_method: target_peaks`) picks the smallest threshold that gives at most `divergent_target_peaks` (100,000) peaks per strand, and mitochondrial and plastid contigs are excluded (`divergent_exclude_contigs`). All three keys go under `advanced`. The config generator offers benchmarked mammal and plant presets built on these keys. Set the method to `percentile` for the 1.4.0 behaviour; `divergent_calibration_percentile` applies only then.
 
 **Normalization.** CPM is always computed. siCPM needs a spike-in genome and a `control_label` that matches your baseline condition; otherwise it is disabled with a warning. *Unreleased:* gene-end normalization (`norm.gene_end_method`, including `long_gene` for 3′ ends of long genes), and a warning when spike-in reads fall below `norm.spike_min_fraction_pct` or differ more than 3-fold between replicates.
 
